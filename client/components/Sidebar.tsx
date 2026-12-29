@@ -18,6 +18,7 @@ const menuItems = [
   { icon: User,          label: 'حسابي',                href: '/account' },
   { icon: FileText,      label: 'التقارير',             href: '/reports' },
   { icon: FilePlus2,     label: 'مستند جديد',           href: '/nouveau-document' },
+  { icon: FileText,      label: 'المستندات المحفوظة',   href: '/mes-documents' },
   { icon: FilePlus2,     label: 'مستند قادة المراحل',   href: '/nouveau-document-qada' },
   { icon: ClipboardPlus, label: 'تقرير جديد',           href: '/add-report' },
   { icon: UsersRound,    label: 'هيكلة',                href: '/hierarchy' },
