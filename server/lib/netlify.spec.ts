@@ -5,6 +5,7 @@ import { createNetlifyHandler } from "./netlifyFunction";
 // monte bien les mêmes middlewares que le serveur Node.
 import { handler } from "../../netlify/functions/api";
 import { handler as dataHandler } from "../../netlify/functions/data";
+import { handler as attendanceHandler } from "../../netlify/functions/attendance";
 
 type LambdaEvent = {
   httpMethod: string;
@@ -62,6 +63,11 @@ describe("adaptateur Netlify", () => {
 
   it("refuse /api/data sans jeton en 401", async () => {
     const response = (await dataHandler(event("/api/data/dashboard"), {} as never)) as { statusCode: number };
+    expect(response.statusCode).toBe(401);
+  });
+
+  it("refuse les scans attendance sans jeton en 401", async () => {
+    const response = (await attendanceHandler(event("/api/attendance/scans/validate", "POST"), {} as never)) as { statusCode: number };
     expect(response.statusCode).toBe(401);
   });
 });

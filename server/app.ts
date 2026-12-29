@@ -39,6 +39,7 @@ export function createBaseApp(): Express {
   app.use("/api/documents", jsonBody("21mb"));
   app.use("/api/badges", jsonBody("5mb"));
   app.use("/api/auth", jsonBody("64kb"));
+  app.use("/api/attendance", jsonBody("16kb"));
   app.use(jsonBody("1mb"));
 
   return app;
