@@ -1,16 +1,14 @@
 /**
  * Minimal IndexedDB wrapper for Qada's offline store.
  *
- * v6 : ne conserve plus que le cache des rapports. Les magasins
- * membres, séances, présences et badges sont supprimés à la mise à
- * niveau pour ne laisser aucune donnée personnelle sur l'appareil.
+ * v8 : conserve un cache minimal des membres pour le scan hors ligne.
+ * Séances et anciennes files de présence restent supprimées.
  */
 
 const DB_NAME = "qada-offline";
-const DB_VERSION = 7;
+const DB_VERSION = 8;
 
 const OBSOLETE_STORES = [
-  "members",
   "sessions",
   "attendanceQueue",
   "attendanceCache",
@@ -20,6 +18,7 @@ const OBSOLETE_STORES = [
 
 export const STORES = {
   reports: "reports",
+  members: "members",
   meta: "meta",
   outbox: "outbox",
 } as const;
@@ -49,6 +48,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORES.reports)) {
         db.createObjectStore(STORES.reports, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(STORES.members)) {
+        db.createObjectStore(STORES.members, { keyPath: "id" });
       }
       if (!db.objectStoreNames.contains(STORES.meta)) {
         db.createObjectStore(STORES.meta, { keyPath: "key" });

@@ -13,4 +13,10 @@ export {
 } from "./reportsCache";
 
 export { runInitialSync, runReconnectSync } from "./orchestrator";
+export {
+  downloadMembersForOffline,
+  getCachedMembers,
+  getMembersLastSyncedAt,
+  type CachedMember,
+} from "./membersCache";
 export type { InitialSyncResult, ReconnectSyncResult } from "./orchestrator";

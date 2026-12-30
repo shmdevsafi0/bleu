@@ -6,6 +6,7 @@ import { createNetlifyHandler } from "./netlifyFunction";
 import { handler } from "../../netlify/functions/api";
 import { handler as dataHandler } from "../../netlify/functions/data";
 import { handler as attendanceHandler } from "../../netlify/functions/attendance";
+import { handler as fieldAccessHandler } from "../../netlify/functions/field-access";
 
 type LambdaEvent = {
   httpMethod: string;
@@ -68,6 +69,11 @@ describe("adaptateur Netlify", () => {
 
   it("refuse les scans attendance sans jeton en 401", async () => {
     const response = (await attendanceHandler(event("/api/attendance/scans/validate", "POST"), {} as never)) as { statusCode: number };
+    expect(response.statusCode).toBe(401);
+  });
+
+  it("refuse le cache terrain sans jeton en 401", async () => {
+    const response = (await fieldAccessHandler(event("/api/offline/cache/members"), {} as never)) as { statusCode: number };
     expect(response.statusCode).toBe(401);
   });
 });

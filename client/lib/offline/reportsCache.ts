@@ -7,7 +7,7 @@
  * toutes circonstances.
  */
 
-import { fetchData } from "../api";
+import { fetchOfflineData } from "./cacheApi";
 import { idbGet, idbGetAll, idbReplaceAll, idbPut, STORES } from "./db";
 
 export interface CachedReport {
@@ -29,8 +29,14 @@ export async function downloadReportsForOffline(): Promise<{
   error: string | null;
 }> {
   try {
-    const data = await fetchData<CachedReport[]>("/reports");
-    const reports = (data ?? []).map((r) => ({
+    const data: CachedReport[] = [];
+    const pageSize = 200;
+    for (let offset = 0; ; offset += pageSize) {
+      const page = await fetchOfflineData<CachedReport[]>(`/reports?limit=${pageSize}&offset=${offset}`);
+      data.push(...(page ?? []));
+      if (!page || page.length < pageSize) break;
+    }
+    const reports = data.map((r) => ({
       id: r.id,
       title: r.title,
       location: r.location,

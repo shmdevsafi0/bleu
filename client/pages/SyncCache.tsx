@@ -1,17 +1,21 @@
 import { useEffect, useState, useCallback } from 'react';
-import { RefreshCw, UploadCloud, FileText } from 'lucide-react';
+import { RefreshCw, UploadCloud, FileText, UsersRound } from 'lucide-react';
 import Header from '../components/Header';
 import Sidebar from '../components/Sidebar';
 import Footer from '../components/Footer';
 import { getCachedReports, getReportsLastSyncedAt, downloadReportsForOffline } from '../lib/offline/reportsCache';
+import { getCachedMembers, getMembersLastSyncedAt, downloadMembersForOffline } from '../lib/offline/membersCache';
 import { getOutboxStats, OUTBOX_EVENT, type OutboxStats } from '../lib/offline/outbox';
 
 export default function SyncCache() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reportCount, setReportCount] = useState(0);
   const [reportsSyncedAt, setReportsSyncedAt] = useState<Date | null>(null);
+  const [memberCount, setMemberCount] = useState(0);
+  const [membersSyncedAt, setMembersSyncedAt] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingMembers, setDownloadingMembers] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [outbox, setOutbox] = useState<OutboxStats>({ pending: 0, failed: 0 });
@@ -19,9 +23,16 @@ export default function SyncCache() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [reports, reportsSync] = await Promise.all([getCachedReports(), getReportsLastSyncedAt()]);
+      const [reports, reportsSync, members, membersSync] = await Promise.all([
+        getCachedReports(),
+        getReportsLastSyncedAt(),
+        getCachedMembers(),
+        getMembersLastSyncedAt(),
+      ]);
       setReportCount(reports.length);
       setReportsSyncedAt(reportsSync);
+      setMemberCount(members.length);
+      setMembersSyncedAt(membersSync);
       setOutbox(await getOutboxStats());
     } finally {
       setLoading(false);
@@ -52,6 +63,18 @@ export default function SyncCache() {
       if (reports.error) setDownloadError(reports.error);
     } finally {
       setDownloading(false);
+      await load();
+    }
+  };
+
+  const handleDownloadMembers = async () => {
+    setDownloadingMembers(true);
+    setDownloadError(null);
+    try {
+      const members = await downloadMembersForOffline();
+      if (members.error) setDownloadError(members.error);
+    } finally {
+      setDownloadingMembers(false);
       await load();
     }
   };
@@ -95,6 +118,15 @@ export default function SyncCache() {
                 <UploadCloud size={16} className={downloading ? 'animate-pulse' : ''} />
                 {downloading ? 'جارٍ التحميل...' : 'تحميل التقارير'}
               </button>
+              <button
+                onClick={handleDownloadMembers}
+                disabled={downloadingMembers || !isOnline}
+                title={!isOnline ? 'يلزم الاتصال للتحميل' : undefined}
+                className="btn btn-primary"
+              >
+                <UsersRound size={16} className={downloadingMembers ? 'animate-pulse' : ''} />
+                {downloadingMembers ? 'جارٍ تحميل الأعضاء...' : 'تحميل الأعضاء'}
+              </button>
             </div>
           </div>
 
@@ -118,6 +150,20 @@ export default function SyncCache() {
               </div>
               <span className={`text-sm font-bold ${reportCount > 0 ? 'text-emerald-600' : 'text-gray-400'}`}>
                 {reportCount} {reportCount === 1 ? 'تقرير' : 'تقارير'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-3 border-t border-brand-100">
+              <div className="flex items-center gap-3">
+                <UsersRound size={18} className="text-brand-700 flex-shrink-0" />
+                <div>
+                  <p className="font-medium text-brand-900 text-sm">الأعضاء</p>
+                  <p className="text-xs text-brand-900/60">
+                    آخر مزامنة: {formatSyncDate(membersSyncedAt)}
+                  </p>
+                </div>
+              </div>
+              <span className={`text-sm font-bold ${memberCount > 0 ? 'text-emerald-600' : 'text-gray-400'}`}>
+                {memberCount} {memberCount === 1 ? 'عضو' : 'أعضاء'}
               </span>
             </div>
             <div className="flex items-center justify-between py-3 border-t border-brand-100">

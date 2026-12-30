@@ -326,6 +326,19 @@ router.delete("/reports/:id", async (req, res) => {
   }
 });
 
+router.get("/members", async (_req, res) => {
+  try {
+    const { data, error } = await getServerSupabase()
+      .from("users_achbal")
+      .select("id, generated_id, first_name, last_name, gender")
+      .order("first_name", { ascending: true });
+    if (error) return fail(res, "members-cache", error);
+    return res.json({ data: data ?? [] });
+  } catch (error) {
+    return fail(res, "members-cache", error);
+  }
+});
+
 router.get("/hierarchy/members", async (_req, res) => {
   try {
     const supabase = getServerSupabase();
