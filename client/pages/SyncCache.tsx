@@ -5,7 +5,7 @@ import Sidebar from '../components/Sidebar';
 import Footer from '../components/Footer';
 import { getCachedReports, getReportsLastSyncedAt, downloadReportsForOffline } from '../lib/offline/reportsCache';
 import { getCachedMembers, getMembersLastSyncedAt, downloadMembersForOffline } from '../lib/offline/membersCache';
-import { getOutboxStats, OUTBOX_EVENT, type OutboxStats } from '../lib/offline/outbox';
+import { getOutboxItems, getOutboxStats, OUTBOX_EVENT, type OutboxStats } from '../lib/offline/outbox';
 
 export default function SyncCache() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -19,6 +19,7 @@ export default function SyncCache() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [outbox, setOutbox] = useState<OutboxStats>({ pending: 0, failed: 0 });
+  const [localDocumentCount, setLocalDocumentCount] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -33,7 +34,9 @@ export default function SyncCache() {
       setReportsSyncedAt(reportsSync);
       setMemberCount(members.length);
       setMembersSyncedAt(membersSync);
-      setOutbox(await getOutboxStats());
+      const [outboxStats, localDocuments] = await Promise.all([getOutboxStats(), getOutboxItems()]);
+      setOutbox(outboxStats);
+      setLocalDocumentCount(localDocuments.length);
     } finally {
       setLoading(false);
     }
@@ -43,7 +46,10 @@ export default function SyncCache() {
     load();
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
-    const handleOutbox = () => void getOutboxStats().then(setOutbox);
+    const handleOutbox = () => {
+      void getOutboxStats().then(setOutbox);
+      void getOutboxItems().then((items) => setLocalDocumentCount(items.length));
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener(OUTBOX_EVENT, handleOutbox);
@@ -170,14 +176,14 @@ export default function SyncCache() {
               <div className="flex items-center gap-3">
                 <UploadCloud size={18} className="text-brand-700 flex-shrink-0" />
                 <div>
-                  <p className="font-medium text-brand-900 text-sm">مستندات في انتظار المزامنة</p>
+                  <p className="font-medium text-brand-900 text-sm">مستندات محفوظة على هذا الجهاز</p>
                   <p className="text-xs text-brand-900/60">
-                    تُرسل تلقائياً عند عودة الاتصال
+                    تُرسل غير المتزامنة تلقائياً عند عودة الاتصال
                   </p>
                 </div>
               </div>
               <span className={`text-sm font-bold ${outbox.failed > 0 ? 'text-red-600' : outbox.pending > 0 ? 'text-amber-600' : 'text-gray-400'}`}>
-                {outbox.pending} قيد الانتظار{outbox.failed > 0 ? ` — ${outbox.failed} خطأ` : ''}
+                {localDocumentCount} محفوظة · {outbox.pending} قيد المزامنة{outbox.failed > 0 ? ` — ${outbox.failed} خطأ` : ''}
               </span>
             </div>
           </div>

@@ -93,6 +93,11 @@ function MesDocumentsContent() {
                       <p className="mt-1 text-xs font-medium text-gray-400">
                         {TEMPLATE_LABELS[doc.template_type as TemplateId] ?? doc.template_type} · {new Date(doc.created_at).toLocaleDateString("ar")}
                       </p>
+                      {doc.localSyncStatus && (
+                        <p className={`mt-1 text-xs font-bold ${doc.localSyncStatus === "synced" ? "text-emerald-600" : doc.localSyncStatus === "failed" ? "text-red-600" : "text-amber-600"}`}>
+                          {doc.localSyncStatus === "synced" ? "محفوظ محلياً ومزامن" : doc.localSyncStatus === "failed" ? "محفوظ محلياً — فشل الإرسال" : "محفوظ محلياً — بانتظار المزامنة"}
+                        </p>
+                      )}
                       <p className="mt-2 flex items-center gap-2 text-xs font-bold text-brand-900/70">
                         <span className="h-3 w-3 rounded-full" style={{ backgroundColor: MUTAQADDIM_CATEGORY.couleur }} />
                         {MUTAQADDIM_CATEGORY.nom_ar}

@@ -9,12 +9,17 @@
  * persistante (IndexedDB) avec un identifiant d'idempotence stable et sera
  * rejoué au retour du réseau, sans doublon.
  */
-import { apiRequest, getAuthHeaders } from "@/lib/api";
+import { apiRequest } from "@/lib/api";
 import { API_BASE_URL } from "@/lib/apiConfig";
 import type { DocumentContent, TemplateId } from "@/lib/documentRenderer";
 import { blobToBase64 } from "@/lib/pdfFile";
-import { fetchWithRetry, NetworkError } from "@/lib/network";
-import { enqueueDocument } from "@/lib/offline/outbox";
+import {
+  deleteOutboxItem,
+  enqueueDocument,
+  flushOutbox,
+  getOutboxItem,
+  getOutboxItems,
+} from "@/lib/offline/outbox";
 
 export interface SavedDocument {
   id: string;
@@ -23,6 +28,8 @@ export interface SavedDocument {
   content: DocumentContent;
   url: string | null;
   created_at: string;
+  localPdf?: string;
+  localSyncStatus?: "pending" | "failed" | "synced";
 }
 
 function newOperationId(): string {
@@ -35,8 +42,27 @@ function newOperationId(): string {
 }
 
 export async function listDocuments(): Promise<SavedDocument[]> {
-  const body = await apiRequest<{ documents: SavedDocument[] }>(`${API_BASE_URL}/api/documents`);
-  return body.documents;
+  const localItems = await getOutboxItems();
+  const localDocuments: SavedDocument[] = localItems.map((item) => ({
+    id: item.id,
+    template_type: item.payload.template_type as TemplateId,
+    name: item.payload.name,
+    content: item.payload.content,
+    url: null,
+    created_at: item.created_at,
+    localPdf: item.payload.pdf,
+    localSyncStatus: item.synced_at ? "synced" : item.failed ? "failed" : "pending",
+  }));
+
+  try {
+    const body = await apiRequest<{ documents: SavedDocument[] }>(`${API_BASE_URL}/api/documents`);
+    const localIds = new Set(localDocuments.map((document) => document.id));
+    return [...localDocuments, ...body.documents.filter((document) => !localIds.has(document.id))]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  } catch (error) {
+    if (localDocuments.length > 0) return localDocuments;
+    throw error;
+  }
 }
 
 export interface CreateDocumentResult {
@@ -56,39 +82,18 @@ export async function createDocument(
     pdf,
   };
 
-  try {
-    const response = await fetchWithRetry(
-      `${API_BASE_URL}/api/documents`,
-      {
-        method: "POST",
-        headers: {
-          ...(await getAuthHeaders()),
-          "Content-Type": "application/json",
-          "Idempotency-Key": operationId,
-        },
-        body: JSON.stringify({ ...payload, client_op_id: operationId }),
-      },
-      { attempts: 2, timeoutMs: 60_000, baseDelayMs: 500 },
-    );
-
-    if (response.ok) return { queued: false };
-
-    if (response.status === 429 || response.status >= 500) {
-      await enqueueDocument(payload, operationId);
-      return { queued: true };
-    }
-
-    const body = await response.json().catch(() => null);
-    throw new Error(body?.error || "تعذّر حفظ المستند.");
-  } catch (error) {
-    if (error instanceof NetworkError) {
-      await enqueueDocument(payload, operationId);
-      return { queued: true };
-    }
-    throw error;
-  }
+  await enqueueDocument(payload, operationId);
+  void flushOutbox();
+  return { queued: true };
 }
 
 export async function deleteDocument(id: string): Promise<void> {
+  const local = await getOutboxItem(id);
+  if (local && !local.synced_at) {
+    await deleteOutboxItem(id);
+    return;
+  }
+
   await apiRequest(`${API_BASE_URL}/api/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (local) await deleteOutboxItem(id);
 }

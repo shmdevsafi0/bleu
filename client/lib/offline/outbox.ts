@@ -21,8 +21,6 @@ import { backoffDelay, fetchWithTimeout, NetworkError } from "../network";
 import type { DocumentContent } from "../documentRenderer";
 
 export const OUTBOX_EVENT = "qada:outbox-changed";
-const MAX_ATTEMPTS = 12;
-
 export interface DocumentOutboxPayload {
   template_type: string;
   name: string;
@@ -37,6 +35,7 @@ export interface OutboxItem {
   attempts: number;
   next_attempt_at: number;
   failed: boolean;
+  synced_at?: string;
   last_error?: string;
   payload: DocumentOutboxPayload;
 }
@@ -66,6 +65,19 @@ export async function enqueueDocument(payload: DocumentOutboxPayload, id: string
   notify();
 }
 
+export async function getOutboxItem(id: string): Promise<OutboxItem | undefined> {
+  try {
+    return (await idbGetAll<OutboxItem>(STORES.outbox)).find((item) => item.id === id);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function deleteOutboxItem(id: string): Promise<void> {
+  await idbDelete(STORES.outbox, id);
+  notify();
+}
+
 export async function getOutboxItems(): Promise<OutboxItem[]> {
   try {
     const items = await idbGetAll<OutboxItem>(STORES.outbox);
@@ -78,7 +90,7 @@ export async function getOutboxItems(): Promise<OutboxItem[]> {
 export async function getOutboxStats(): Promise<OutboxStats> {
   const items = await getOutboxItems();
   return {
-    pending: items.filter((item) => !item.failed).length,
+    pending: items.filter((item) => !item.failed && !item.synced_at).length,
     failed: items.filter((item) => item.failed).length,
   };
 }
@@ -125,17 +137,17 @@ export async function flushOutbox(): Promise<OutboxStats> {
   try {
     const items = await getOutboxItems();
     for (const item of items) {
-      if (item.failed) continue;
+      if (item.failed || item.synced_at) continue;
       if (item.next_attempt_at > Date.now()) continue;
 
       const outcome = await sendDocument(item);
       if (outcome === "sent") {
-        await idbDelete(STORES.outbox, item.id);
+        await idbPut(STORES.outbox, { ...item, synced_at: new Date().toISOString(), last_error: undefined });
         continue;
       }
 
       const attempts = item.attempts + 1;
-      const failed = outcome === "drop" || attempts >= MAX_ATTEMPTS;
+      const failed = outcome === "drop";
       await idbPut(STORES.outbox, {
         ...item,
         attempts,
