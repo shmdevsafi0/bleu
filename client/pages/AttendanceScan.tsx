@@ -165,7 +165,7 @@ export default function AttendanceScan() {
             {state === 'idle' && (
               <button
                 onClick={startScanning}
-                className="w-full flex items-center justify-center gap-2 bg-shm-red text-white font-semibold py-4 rounded-lg"
+                className="btn btn-primary w-full flex items-center justify-center gap-2 py-4 focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
               >
                 <Camera size={20} />
                 Démarrer le scan
