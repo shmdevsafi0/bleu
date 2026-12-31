@@ -95,7 +95,7 @@ function DocumentGeneratorContent() {
       const saved = await createDocument({ template_type: template, name, content, pdf });
       setNotice(
         saved.queued
-          ? `${downloadNotice} — سيُحفظ المستند تلقائياً في قائمة المستندات عند عودة الاتصال.`
+          ? `${downloadNotice} — حُفظ على هذا الجهاز وستتم مزامنته تلقائياً عند توفر الاتصال.`
           : downloadNotice,
       );
     } catch (error) {

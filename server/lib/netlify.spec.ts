@@ -6,6 +6,7 @@ import { createNetlifyHandler } from "./netlifyFunction";
 import { handler } from "../../netlify/functions/api";
 import { handler as dataHandler } from "../../netlify/functions/data";
 import { handler as attendanceHandler } from "../../netlify/functions/attendance";
+import { handler as documentsHandler } from "../../netlify/functions/documents";
 import { handler as fieldAccessHandler } from "../../netlify/functions/field-access";
 
 type LambdaEvent = {
@@ -69,6 +70,16 @@ describe("adaptateur Netlify", () => {
 
   it("refuse les scans attendance sans jeton en 401", async () => {
     const response = (await attendanceHandler(event("/api/attendance/scans/validate", "POST"), {} as never)) as { statusCode: number };
+    expect(response.statusCode).toBe(401);
+  });
+
+  it("refuse la création de documents sans jeton en 401", async () => {
+    const response = (await documentsHandler(event("/api/documents", "POST"), {} as never)) as { statusCode: number };
+    expect(response.statusCode).toBe(401);
+  });
+
+  it("refuse les artefacts sans jeton en 401", async () => {
+    const response = (await documentsHandler(event("/api/documents/artifacts", "POST"), {} as never)) as { statusCode: number };
     expect(response.statusCode).toBe(401);
   });
 

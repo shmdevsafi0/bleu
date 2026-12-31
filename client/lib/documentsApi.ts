@@ -1,13 +1,7 @@
 /**
  * Client API pour le générateur de documents.
  *
- * Toutes les requêtes passent par /api/documents (requireAuth) : un chef ne
- * peut jamais lire/modifier/supprimer les documents d'un autre.
- *
- * Robustesse réseau : le PDF est généré localement, donc une création peut
- * avoir lieu sans connexion. Dans ce cas le document est mis en file
- * persistante (IndexedDB) avec un identifiant d'idempotence stable et sera
- * rejoué au retour du réseau, sans doublon.
+ * Les documents sont conservés dans IndexedDB avant leur envoi idempotent au serveur.
  */
 import { apiRequest } from "@/lib/api";
 import { API_BASE_URL } from "@/lib/apiConfig";
@@ -15,20 +9,24 @@ import type { DocumentContent, TemplateId } from "@/lib/documentRenderer";
 import { blobToBase64 } from "@/lib/pdfFile";
 import {
   deleteOutboxItem,
+  enqueueArtifact,
   enqueueDocument,
   flushOutbox,
   getOutboxItem,
   getOutboxItems,
 } from "@/lib/offline/outbox";
 
+export type SavedDocumentTemplate = TemplateId | "membership-card" | "membership-form" | "member-card-batch";
+
 export interface SavedDocument {
   id: string;
-  template_type: TemplateId;
+  template_type: SavedDocumentTemplate;
   name: string;
   content: DocumentContent;
   url: string | null;
   created_at: string;
-  localPdf?: string;
+  localFileData?: string;
+  localContentType?: string;
   localSyncStatus?: "pending" | "failed" | "synced";
 }
 
@@ -45,12 +43,13 @@ export async function listDocuments(): Promise<SavedDocument[]> {
   const localItems = await getOutboxItems();
   const localDocuments: SavedDocument[] = localItems.map((item) => ({
     id: item.id,
-    template_type: item.payload.template_type as TemplateId,
+    template_type: item.kind === "document" ? item.payload.template_type as TemplateId : item.payload.template_type,
     name: item.payload.name,
-    content: item.payload.content,
+    content: item.kind === "document" ? item.payload.content : { values: {}, rows: [] },
     url: null,
     created_at: item.created_at,
-    localPdf: item.payload.pdf,
+    localFileData: item.kind === "document" ? item.payload.pdf : item.payload.data,
+    localContentType: item.kind === "document" ? "application/pdf" : item.payload.content_type,
     localSyncStatus: item.synced_at ? "synced" : item.failed ? "failed" : "pending",
   }));
 
@@ -87,6 +86,21 @@ export async function createDocument(
   return { queued: true };
 }
 
+export async function createDocumentArtifact(artifact: {
+  template_type: "membership-form" | "membership-card" | "member-card-batch";
+  name: string;
+  file: Blob;
+}): Promise<CreateDocumentResult> {
+  await enqueueArtifact({
+    template_type: artifact.template_type,
+    name: artifact.name,
+    content_type: artifact.file.type === "image/png" ? "image/png" : "application/pdf",
+    data: await blobToBase64(artifact.file),
+  }, newOperationId());
+  void flushOutbox();
+  return { queued: true };
+}
+
 export async function deleteDocument(id: string): Promise<void> {
   const local = await getOutboxItem(id);
   if (local && !local.synced_at) {
@@ -94,6 +108,9 @@ export async function deleteDocument(id: string): Promise<void> {
     return;
   }
 
-  await apiRequest(`${API_BASE_URL}/api/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
+  const path = local?.kind === "artifact"
+    ? `${API_BASE_URL}/api/documents/artifacts/${encodeURIComponent(id)}`
+    : `${API_BASE_URL}/api/documents/${encodeURIComponent(id)}`;
+  await apiRequest(path, { method: "DELETE" });
   if (local) await deleteOutboxItem(id);
 }

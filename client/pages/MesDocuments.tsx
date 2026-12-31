@@ -7,7 +7,7 @@ import ListFiltersBar from "@/components/ListFiltersBar";
 import { downloadPdf } from "@/lib/pdfFile";
 import { buildPrintDocument, renderPdf, TEMPLATE_LABELS, type TemplateId } from "@/lib/documentRenderer";
 import { deleteDocument, listDocuments, type SavedDocument } from "@/lib/documentsApi";
-import { MUTAQADDIM_CATEGORY, resolveDocumentHeader } from "@/lib/documentCategories";
+import { MUTAQADDIM_CATEGORY, QADA_MARAHIL_CATEGORY, resolveDocumentHeader } from "@/lib/documentCategories";
 import { EMPTY_LIST_FILTERS, filterItems, type ListFilters } from "@/lib/listFilters";
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -48,8 +48,24 @@ function MesDocumentsContent() {
     setExporting(doc.id);
     setNotice(null);
     try {
+      if (doc.localFileData) {
+        const bytes = Uint8Array.from(atob(doc.localFileData), (char) => char.charCodeAt(0));
+        const blob = new Blob([bytes], { type: doc.localContentType ?? "application/pdf" });
+        if (doc.localContentType === "image/png") {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = `${doc.name}.png`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          setNotice("تم تنزيل الملف المحلي");
+        } else {
+          setNotice(await downloadPdf(blob, `${doc.name}.pdf`));
+        }
+        return;
+      }
       const header = await resolveDocumentHeader();
-      const { pages } = buildPrintDocument(doc.template_type, doc.content, header);
+      const { pages } = buildPrintDocument(doc.template_type as TemplateId, doc.content, header);
       setNotice(await downloadPdf(await renderPdf({ name: doc.name, pages })));
     } catch (error) {
       console.error("Erreur génération PDF:", error);
@@ -86,12 +102,21 @@ function MesDocumentsContent() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {visibleDocs.map((doc) => {
+                const qadaDocument = doc.template_type === "membership-card" || doc.template_type === "membership-form";
+                const category = qadaDocument ? QADA_MARAHIL_CATEGORY : MUTAQADDIM_CATEGORY;
+                const templateLabel = doc.template_type === "membership-card"
+                  ? "بطاقة عضوية"
+                  : doc.template_type === "membership-form"
+                    ? "استمارة الانخراط"
+                    : doc.template_type === "member-card-batch"
+                      ? "بطاقة عضو"
+                      : TEMPLATE_LABELS[doc.template_type as TemplateId] ?? doc.template_type;
                 return (
                   <div key={doc.id} className="shm-card space-y-3">
                     <div>
                       <p className="font-black text-gray-800">{doc.name}</p>
                       <p className="mt-1 text-xs font-medium text-gray-400">
-                        {TEMPLATE_LABELS[doc.template_type as TemplateId] ?? doc.template_type} · {new Date(doc.created_at).toLocaleDateString("ar")}
+                        {templateLabel} · {new Date(doc.created_at).toLocaleDateString("ar")}
                       </p>
                       {doc.localSyncStatus && (
                         <p className={`mt-1 text-xs font-bold ${doc.localSyncStatus === "synced" ? "text-emerald-600" : doc.localSyncStatus === "failed" ? "text-red-600" : "text-amber-600"}`}>
@@ -99,8 +124,8 @@ function MesDocumentsContent() {
                         </p>
                       )}
                       <p className="mt-2 flex items-center gap-2 text-xs font-bold text-brand-900/70">
-                        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: MUTAQADDIM_CATEGORY.couleur }} />
-                        {MUTAQADDIM_CATEGORY.nom_ar}
+                        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: category.couleur }} />
+                        {category.nom_ar}
                       </p>
                     </div>
                     <div className="flex gap-2 pt-1">
@@ -109,7 +134,7 @@ function MesDocumentsContent() {
                         disabled={exporting === doc.id}
                         className="btn btn-primary flex-1 py-2 text-xs"
                       >
-                        {exporting === doc.id ? "جاري التجهيز..." : "تحميل PDF"}
+                        {exporting === doc.id ? "جاري التجهيز..." : doc.localContentType === "image/png" ? "تحميل PNG" : "تحميل PDF"}
                       </button>
                       <button
                         onClick={() => handleDelete(doc)}

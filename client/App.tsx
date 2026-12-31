@@ -42,9 +42,9 @@ const App = () => (
       <Route path="/reports/:reportId" element={<RequireAuth><ReportView /></RequireAuth>} />
       <Route path="/add-report" element={<RequireAuth><AddReport /></RequireAuth>} />
       <Route path="/report-success" element={<RequireAuth><ReportSuccess /></RequireAuth>} />
-      <Route path="/nouveau-document" element={<RequireAuth><NouveauDocument /></RequireAuth>} />
-      <Route path="/nouveau-document-qada" element={<RequireAuth><NouveauDocumentQada /></RequireAuth>} />
-      <Route path="/mes-documents" element={<RequireAuth><MesDocuments /></RequireAuth>} />
+      <Route path="/nouveau-document" element={<RequireAuth allowOfflineAccess><NouveauDocument /></RequireAuth>} />
+      <Route path="/nouveau-document-qada" element={<RequireAuth allowOfflineAccess><NouveauDocumentQada /></RequireAuth>} />
+      <Route path="/mes-documents" element={<RequireAuth allowOfflineAccess><MesDocuments /></RequireAuth>} />
       <Route path="/hierarchy" element={<RequireAuth><Hierarchy /></RequireAuth>} />
       <Route path="/sync-cache" element={<RequireAuth allowOfflineAccess><SyncCache /></RequireAuth>} />
       <Route path="/pending-registrations" element={<RequireAuth><PendingRegistrations /></RequireAuth>} />

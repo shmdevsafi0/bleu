@@ -2,10 +2,12 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireAuth } from "../middleware/requireAuth";
+import { requireChefOrFieldAccessToken } from "../lib/fieldAccessToken";
 import { noStore } from "../middleware/security";
 import { getServerSupabase } from "../lib/supabase";
 import { MAX_PDF_BASE64_LENGTH, decodePdf } from "../lib/pdf";
-import { titledStoragePath } from "../lib/storagePaths";
+import { decodePngDataUrl } from "../lib/memberArtifacts";
+import { storageSlug, titledStoragePath } from "../lib/storagePaths";
 
 /**
  * Documents générés, un tableau par type : fiche_technique, proposition_marhala
@@ -16,7 +18,7 @@ import { titledStoragePath } from "../lib/storagePaths";
  * rendre le rejeu idempotent après une coupure réseau.
  */
 const router = Router();
-router.use(requireAuth, noStore);
+router.use(noStore);
 
 type TemplateType = "technical" | "proposals" | "custom";
 type DbRow = Record<string, unknown>;
@@ -208,6 +210,14 @@ const contentSchema = z
   })
   .strict();
 
+const artifactSchema = z.object({
+  template_type: z.enum(["membership-form", "membership-card", "member-card-batch"]),
+  name: z.string().trim().min(1).max(200),
+  content_type: z.enum(["application/pdf", "image/png"]),
+  data: z.string().min(1).max(MAX_PDF_BASE64_LENGTH),
+  client_op_id: z.string().uuid(),
+}).strict();
+
 const createDocumentSchema = z
   .object({
     template_type: z.enum(TEMPLATE_IDS),
@@ -225,7 +235,7 @@ const listQuerySchema = z
   })
   .strict();
 
-router.get("/", async (req, res) => {
+router.get("/", requireAuth, async (req, res) => {
   const parsed = listQuerySchema.safeParse(req.query ?? {});
   if (!parsed.success) {
     return res.status(400).json({ error: "معاملات ترقيم غير صالحة." });
@@ -262,7 +272,33 @@ router.get("/", async (req, res) => {
   }
 });
 
-router.post("/", async (req, res) => {
+router.post("/artifacts", requireChefOrFieldAccessToken, async (req, res) => {
+  const parsed = artifactSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Fichier invalide", data: null });
+
+  const isPdf = parsed.data.content_type === "application/pdf";
+  const file = isPdf
+    ? decodePdf(parsed.data.data)
+    : decodePngDataUrl(`data:image/png;base64,${parsed.data.data}`);
+  if (!file) return res.status(400).json({ error: "Fichier invalide", data: null });
+
+  const owner = storageSlug(req.user_id ?? req.field_device_id ?? "terrain", 96);
+  const extension = isPdf ? "pdf" : "png";
+  const path = `${owner}/${parsed.data.client_op_id}.${extension}`;
+  try {
+    const { error } = await getServerSupabase().storage.from("generated-documents").upload(path, file, {
+      contentType: parsed.data.content_type,
+      upsert: true,
+    });
+    if (error) throw error;
+    return res.status(201).json({ error: null, data: { path } });
+  } catch (error) {
+    console.error("Document artifact upload error:", (error as { code?: string }).code ?? "unknown");
+    return res.status(500).json({ error: "Impossible d'enregistrer le fichier.", data: null });
+  }
+});
+
+router.post("/", requireChefOrFieldAccessToken, async (req, res) => {
   const parsed = createDocumentSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: "بيانات المستند غير صالحة." });
@@ -339,7 +375,25 @@ router.post("/", async (req, res) => {
   }
 });
 
-router.delete("/:id", async (req, res) => {
+router.delete("/artifacts/:id", requireChefOrFieldAccessToken, async (req, res) => {
+  if (!UUID_PATTERN.test(req.params.id)) return res.status(400).json({ error: "Identifiant invalide", data: null });
+  const owner = storageSlug(req.user_id ?? req.field_device_id ?? "terrain", 96);
+  const path = `${owner}/${req.params.id.toLowerCase()}.`;
+
+  try {
+    const bucket = getServerSupabase().storage.from("generated-documents");
+    for (const extension of ["pdf", "png"]) {
+      const { error } = await bucket.remove([`${path}${extension}`]);
+      if (error) throw error;
+    }
+    return res.status(204).end();
+  } catch (error) {
+    console.error("Document artifact delete error:", (error as { code?: string }).code ?? "unknown");
+    return res.status(500).json({ error: "Impossible de supprimer le fichier.", data: null });
+  }
+});
+
+router.delete("/:id", requireAuth, async (req, res) => {
   const id = req.params.id;
   if (!UUID_PATTERN.test(id)) {
     return res.status(400).json({ error: "معرّف المستند غير صالح." });

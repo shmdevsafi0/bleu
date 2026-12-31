@@ -5,6 +5,8 @@ import { MemberCard } from "@/components/MemberCard";
 import { apiRequest } from "@/lib/api";
 import { API_BASE_URL } from "@/lib/apiConfig";
 import { createZip, type ZipEntry } from "@/lib/zip";
+import { createDocumentArtifact } from "@/lib/documentsApi";
+import { flushOutbox } from "@/lib/offline/outbox";
 
 interface BatchMember {
   id: string;
@@ -117,6 +119,12 @@ export default function MemberCardsBatch() {
           if (!el) throw new Error("La carte n'a pas été rendue.");
           const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: "#f4f4f4" });
           const dataUrl = canvas.toDataURL("image/png");
+          const name = safeFileName(`${member.first_name} ${member.last_name}`) || member.generated_id;
+          await createDocumentArtifact({
+            template_type: "member-card-batch",
+            name: `${member.generated_id}-${name}`,
+            file: new Blob([dataUrlToBytes(dataUrl)], { type: "image/png" }),
+          });
           try {
             await apiRequest(`${API_BASE_URL}/api/badges/${encodeURIComponent(member.generated_id)}/card`, {
               method: "POST",
@@ -126,7 +134,6 @@ export default function MemberCardsBatch() {
           } catch {
             saveFailures++;
           }
-          const name = safeFileName(`${member.first_name} ${member.last_name}`) || member.generated_id;
           entries.push({ name: `${member.generated_id}-${name}.png`, data: dataUrlToBytes(dataUrl) });
         } catch {
           captureFailures++;
@@ -135,6 +142,7 @@ export default function MemberCardsBatch() {
 
       if (entries.length > 0) {
         downloadBlob(createZip(entries), `fiches-membres-${new Date().toISOString().slice(0, 10)}.zip`);
+        void flushOutbox();
       }
       const parts = [`تم إنشاء ${entries.length} بطاقة`];
       if (captureFailures > 0) parts.push(`فشل إنشاء ${captureFailures}`);

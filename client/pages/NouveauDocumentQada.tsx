@@ -8,6 +8,7 @@ import { MemberCard } from "@/components/MemberCard";
 import { downloadPdf } from "@/lib/pdfFile";
 import { buildPrintDocument, renderPdf, type DocumentContent } from "@/lib/documentRenderer";
 import { QADA_MARAHIL_CATEGORY } from "@/lib/documentCategories";
+import { createDocumentArtifact } from "@/lib/documentsApi";
 import { CARD_CONFIG } from "@/lib/cardConfig";
 
 type MembershipTemplateId = "membership-card" | "membership-form";
@@ -80,8 +81,15 @@ function DocumentGeneratorContent() {
         try {
           const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: "#f4f4f4" });
           const safeName = cardCapture.fullName.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim();
-          downloadDataUrl(canvas.toDataURL("image/png"), `carte-${safeName}.png`);
-          setNotice("تم تحميل البطاقة");
+          const dataUrl = canvas.toDataURL("image/png");
+          const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (char) => char.charCodeAt(0));
+          await createDocumentArtifact({
+            template_type: "membership-card",
+            name: `carte-${safeName}`,
+            file: new Blob([bytes], { type: "image/png" }),
+          });
+          downloadDataUrl(dataUrl, `carte-${safeName}.png`);
+          setNotice("تم حفظ البطاقة على هذا الجهاز وستتم مزامنتها تلقائياً.");
         } catch (error) {
           console.error("Erreur génération carte:", error);
           setNotice(error instanceof Error ? error.message : String(error));
@@ -169,7 +177,9 @@ function DocumentGeneratorContent() {
       const content: DocumentContent = { values, rows: [], photo };
       const { name, pages } = buildPrintDocument(template, content, header);
       const pdf = await renderPdf({ name, pages });
-      setNotice(await downloadPdf(pdf));
+      await createDocumentArtifact({ template_type: "membership-form", name, file: pdf });
+      const notice = await downloadPdf(pdf);
+      setNotice(`${notice} — حُفظ محلياً وستتم مزامنته تلقائياً.`);
     } catch (error) {
       console.error("Erreur génération document:", error);
       setNotice(error instanceof Error ? error.message : String(error));

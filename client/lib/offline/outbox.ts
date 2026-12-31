@@ -1,22 +1,19 @@
 /**
  * File d'attente hors ligne persistante (IndexedDB).
  *
- * Périmètre volontairement limité à ce que le client a décidé : la création /
- * enregistrement de documents peut être faite sans réseau (le PDF est généré
- * localement), donc elle est mise en file et rejouée. Les rapports, eux, ne
- * sont jamais écrits hors ligne (seule leur liste générale est mise en cache).
+ * Les PDF et images générés sont archivés ici avant leur envoi au serveur.
  *
  * Garanties :
  *  - persistance avant toute tentative réseau : fermer l'onglet ne perd rien ;
  *  - clé d'idempotence stable (UUID généré à la création) : un rejeu après
  *    coupure ne crée pas de doublon ;
- *  - backoff exponentiel + jitter, nombre de tentatives borné ;
+ *  - backoff exponentiel + jitter ;
  *  - un élément définitivement refusé (4xx) sort de la boucle et reste
  *    visible en erreur, sans blocage des suivants.
  */
 import { idbDelete, idbGetAll, idbPut, STORES } from "./db";
 import { API_BASE_URL } from "../apiConfig";
-import { getAuthHeaders } from "../api";
+import { getFieldAccessToken, getStoredChefToken, isJwtStillValid } from "../sessionStore";
 import { backoffDelay, fetchWithTimeout, NetworkError } from "../network";
 import type { DocumentContent } from "../documentRenderer";
 
@@ -28,17 +25,27 @@ export interface DocumentOutboxPayload {
   pdf: string;
 }
 
-export interface OutboxItem {
+export interface ArtifactOutboxPayload {
+  template_type: "membership-form" | "membership-card" | "member-card-batch";
+  name: string;
+  content_type: "application/pdf" | "image/png";
+  data: string;
+}
+
+interface OutboxItemBase {
   id: string;
-  kind: "document";
   created_at: string;
   attempts: number;
   next_attempt_at: number;
   failed: boolean;
   synced_at?: string;
   last_error?: string;
-  payload: DocumentOutboxPayload;
 }
+
+export type OutboxItem = OutboxItemBase & (
+  | { kind: "document"; payload: DocumentOutboxPayload }
+  | { kind: "artifact"; payload: ArtifactOutboxPayload }
+);
 
 export interface OutboxStats {
   pending: number;
@@ -62,6 +69,19 @@ export async function enqueueDocument(payload: DocumentOutboxPayload, id: string
     payload,
   };
   await idbPut(STORES.outbox, item);
+  notify();
+}
+
+export async function enqueueArtifact(payload: ArtifactOutboxPayload, id: string): Promise<void> {
+  await idbPut(STORES.outbox, {
+    id,
+    kind: "artifact",
+    created_at: new Date().toISOString(),
+    attempts: 0,
+    next_attempt_at: Date.now(),
+    failed: false,
+    payload,
+  } satisfies OutboxItem);
   notify();
 }
 
@@ -95,19 +115,33 @@ export async function getOutboxStats(): Promise<OutboxStats> {
   };
 }
 
+async function getSyncAuthorization(): Promise<Record<string, string> | null> {
+  const chefToken = await getStoredChefToken();
+  if (chefToken && isJwtStillValid(chefToken)) return { Authorization: `Bearer ${chefToken}` };
+  const fieldToken = await getFieldAccessToken();
+  if (fieldToken && isJwtStillValid(fieldToken)) return { Authorization: `Bearer ${fieldToken}` };
+  return null;
+}
+
 async function sendDocument(item: OutboxItem): Promise<"sent" | "retry" | "drop"> {
+  const authorization = await getSyncAuthorization();
+  if (!authorization) return "retry";
+
   let response: Response;
   try {
+    const isArtifact = item.kind === "artifact";
     response = await fetchWithTimeout(
-      `${API_BASE_URL}/api/documents`,
+      isArtifact ? `${API_BASE_URL}/api/documents/artifacts` : `${API_BASE_URL}/api/documents`,
       {
         method: "POST",
         headers: {
-          ...(await getAuthHeaders()),
+          ...authorization,
           "Content-Type": "application/json",
           "Idempotency-Key": item.id,
         },
-        body: JSON.stringify({ ...item.payload, client_op_id: item.id }),
+        body: JSON.stringify(isArtifact
+          ? { ...item.payload, client_op_id: item.id }
+          : { ...item.payload, client_op_id: item.id }),
       },
       60_000,
     );
@@ -118,9 +152,7 @@ async function sendDocument(item: OutboxItem): Promise<"sent" | "retry" | "drop"
 
   if (response.ok) return "sent";
 
-  // 401/403 : la session a expiré, inutile de réessayer en boucle. On garde
-  // l'élément en erreur pour que le chef puisse se reconnecter.
-  if (response.status === 401 || response.status === 403) return "drop";
+  if (response.status === 401 || response.status === 403) return "retry";
   // 429/5xx : réessai ultérieur. 4xx métier : contenu invalide, abandon.
   if (response.status === 429 || response.status >= 500) return "retry";
   return "drop";
